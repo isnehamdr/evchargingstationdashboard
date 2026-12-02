@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use Carbon\Carbon;
+use App\Services\Availability;
 
 class StationController extends Controller
 {
@@ -108,14 +110,24 @@ class StationController extends Controller
         ]);
     }
 
-    public function index()
-    {
-        return response()->json([
-            'success' => true,
-            'data' => Station::with('connectors')->latest()->get(),
-        ]);
-    }
+public function index()
+{
+    $now = now();
+    $date = $now->toDateString();
+    $hour = (int) $now->format('G');
 
+    $stations = Station::with('connectors')->latest()->get()->map(function ($s) use ($date, $hour) {
+        $capacity = Availability::capacity($s);
+        $free = Availability::byHour($s, $date)[$hour];
+
+        $s->setAttribute('booked_now', max($capacity - $free, 0));
+        $s->setAttribute('capacity_now', $capacity);
+
+        return $s;
+    });
+
+    return response()->json(['success' => true, 'data' => $stations]);
+}
     public function show(Station $station)
     {
         return response()->json([

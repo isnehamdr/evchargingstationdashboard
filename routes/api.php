@@ -24,7 +24,7 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/stations', [StationApiController::class, 'index']);
         Route::get('/stations/{id}', [StationApiController::class, 'show']);
-
+Route::get('/stations/{id}/availability', [StationApiController::class, 'availability']);
         Route::get('/bookings', [BookingApiController::class, 'index']);
         Route::post('/bookings', [BookingApiController::class, 'store']);
         Route::post('/bookings/{id}/cancel', [BookingApiController::class, 'cancel']);

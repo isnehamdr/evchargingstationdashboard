@@ -24,15 +24,15 @@ class AdminNotificationController extends Controller
             ->paginate(15)
             ->withQueryString();
 
-        return Inertia::render('AdminPages/Notifications', [
-            'notifications' => $notifications,
-            'filters' => ['status' => $status, 'severity' => $severity],
-            'stats' => [
-                'total'    => AdminNotification::count(),
-                'unread'   => AdminNotification::unread()->count(),
-                'critical' => AdminNotification::unread()->severity('Critical')->count(),
-            ],
-        ]);
+      return Inertia::render('AdminPages/Notifications', [
+    'notificationList' => $notifications,   // was 'notifications'
+    'filters' => ['status' => $status, 'severity' => $severity],
+    'stats' => [
+        'total'    => AdminNotification::count(),
+        'unread'   => AdminNotification::unread()->count(),
+        'critical' => AdminNotification::unread()->severity('Critical')->count(),
+    ],
+]);
     }
 
     public function markRead(AdminNotification $notification)

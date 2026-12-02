@@ -1,6 +1,7 @@
 <?php
 
 namespace App\Http\Controllers\Api;
+use App\Services\Availability;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
@@ -56,20 +57,18 @@ class BookingApiController extends Controller
 
         $booking = DB::transaction(function () use ($request, $station, $data, $start, $end) {
             // Lock this station's rows so two drivers can't take the last slot together
-            $capacity = $station->connectors->whereNotIn('status', ['offline', 'fault'])->count();
+          $capacity = Availability::capacity($station);
 
-            $overlapping = Booking::withoutGlobalScopes()
-                ->where('station_id', $station->id)
-                ->whereDate('booking_date', $data['booking_date'])
-                ->whereIn('status', ['Upcoming', 'Confirmed'])
-                ->where('start_time', '<', $data['end_time'])
-                ->where('end_time', '>', $data['start_time'])
-                ->lockForUpdate()
-                ->count();
+// Lock this station's bookings so two drivers can't take the last charger together
+Booking::withoutGlobalScopes()
+    ->where('station_id', $station->id)
+    ->whereDate('booking_date', $data['booking_date'])
+    ->lockForUpdate()
+    ->get(['id']);
 
-            if ($capacity === 0 || $overlapping >= $capacity) {
-                return null;
-            }
+if ($capacity === 0 || Availability::freeFor($station, $data['booking_date'], $data['start_time'], $data['end_time']) < 1) {
+    return null;
+}
 
             // A slot ending at 23:59 is a full hour to midnight, so price it as 24:00
             $endForPrice = $data['end_time'] === '23:59' ? $end->copy()->addMinute() : $end;

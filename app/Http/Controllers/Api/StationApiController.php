@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Station;
+use App\Services\Availability;
 use Illuminate\Http\Request;
 
 class StationApiController extends Controller
@@ -40,7 +41,26 @@ class StationApiController extends Controller
         return response()->json(['data' => $this->present($station)]);
     }
 
-    /** Public fields plus which online payment methods this operator has set up. */
+    /** Free connectors per hour for one station and day. */
+    public function availability(Request $request, int $id)
+    {
+        $data = $request->validate(['date' => ['required', 'date', 'after_or_equal:today']]);
+
+        $station = Station::withoutGlobalScopes()
+            ->where('status', 'active')
+            ->whereHas('tenant', fn ($q) => $q->where('status', '!=', 'suspended'))
+            ->with('connectors')
+            ->findOrFail($id);
+
+        return response()->json([
+            'data' => [
+                'capacity' => Availability::capacity($station),
+                'hours'    => Availability::byHour($station, $data['date']),
+            ],
+        ]);
+    }
+
+    /** Public fields, payment methods this operator has set up, and today's availability. */
     private function present(Station $s): array
     {
         $pay = $s->tenant?->payment_settings ?? [];
@@ -57,8 +77,23 @@ class StationApiController extends Controller
             $methods[] = 'esewa';
         }
 
+        $capacity = Availability::capacity($s);
+        $byHour = Availability::byHour($s, now()->toDateString());
+        $nowHour = (int) now()->format('G');
+
+        // Hours from now until midnight that have no free charger
+        $fullHours = [];
+        for ($h = $nowHour; $h <= 23; $h++) {
+            if ($capacity > 0 && $byHour[$h] < 1) {
+                $fullHours[] = $h;
+            }
+        }
+
         $data = $s->makeHidden(['tenant', 'tenant_id'])->toArray();
         $data['payment_methods'] = $methods;
+        $data['capacity_now'] = $capacity;
+        $data['free_now'] = $byHour[$nowHour];
+        $data['full_hours_today'] = $fullHours;
 
         return $data;
     }

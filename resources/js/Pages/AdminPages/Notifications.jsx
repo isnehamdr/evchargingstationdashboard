@@ -62,8 +62,9 @@ function Kpi({ label, value, valueColor }) {
     );
 }
 
-export default function Notifications({ notifications, filters = {}, stats = {} }) {
-    const items = notifications?.data ?? [];
+export default function Notifications({ notificationList, filters = {}, stats = {} }) {
+    const items = notificationList?.data ?? [];
+   
 
     const applyFilters = (next) => {
         router.get(
@@ -237,31 +238,31 @@ export default function Notifications({ notifications, filters = {}, stats = {} 
                 </ul>
 
                 {/* ---------- Pagination ---------- */}
-                {(notifications?.prev_page_url || notifications?.next_page_url) && (
-                    <div className="mt-4 flex items-center justify-between border-t border-black/5 pt-4">
-                        <button
-                            type="button"
-                            disabled={!notifications.prev_page_url}
-                            onClick={() => router.get(notifications.prev_page_url, {}, { preserveScroll: true })}
-                            className="text-xs font-semibold disabled:opacity-30"
-                            style={{ color: BRAND.ink }}
-                        >
-                            ← Previous
-                        </button>
-                        <span className="text-xs text-[#0B1A16]/40">
-                            Page {notifications.current_page} of {notifications.last_page}
-                        </span>
-                        <button
-                            type="button"
-                            disabled={!notifications.next_page_url}
-                            onClick={() => router.get(notifications.next_page_url, {}, { preserveScroll: true })}
-                            className="text-xs font-semibold disabled:opacity-30"
-                            style={{ color: BRAND.ink }}
-                        >
-                            Next →
-                        </button>
-                    </div>
-                )}
+                {(notificationList?.prev_page_url || notificationList?.next_page_url) && (
+    <div className="mt-4 flex items-center justify-between border-t border-black/5 pt-4">
+        <button
+            type="button"
+            disabled={!notificationList.prev_page_url}
+            onClick={() => router.get(notificationList.prev_page_url, {}, { preserveScroll: true })}
+            className="text-xs font-semibold disabled:opacity-30"
+            style={{ color: BRAND.ink }}
+        >
+            ← Previous
+        </button>
+        <span className="text-xs text-[#0B1A16]/40">
+            Page {notificationList.current_page} of {notificationList.last_page}
+        </span>
+        <button
+            type="button"
+            disabled={!notificationList.next_page_url}
+            onClick={() => router.get(notificationList.next_page_url, {}, { preserveScroll: true })}
+            className="text-xs font-semibold disabled:opacity-30"
+            style={{ color: BRAND.ink }}
+        >
+            Next →
+        </button>
+    </div>
+)}
             </Card>
         </AdminWrapper>
     );

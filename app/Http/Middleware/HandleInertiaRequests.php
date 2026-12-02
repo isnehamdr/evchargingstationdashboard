@@ -35,7 +35,6 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
             ],
 
-            // Lazy: only evaluated when a page reads it.
             'notifications' => fn () => $this->navNotifications($user),
         ];
     }
@@ -48,8 +47,11 @@ class HandleInertiaRequests extends Middleware
 
         return [
             'unread' => AdminNotification::unread()->count(),
-            'items'  => AdminNotification::latest()
-                ->take(5)
+            'items'  => AdminNotification::query()
+                ->orderByRaw('CASE WHEN read_at IS NULL THEN 0 ELSE 1 END')
+                ->orderByRaw("CASE severity WHEN 'Critical' THEN 0 WHEN 'Warning' THEN 1 ELSE 2 END")
+                ->latest()
+                ->limit(8)
                 ->get(['id', 'title', 'message', 'link', 'severity', 'read_at', 'created_at'])
                 ->map(fn ($n) => [
                     'id'       => $n->id,
