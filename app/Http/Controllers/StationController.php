@@ -30,6 +30,9 @@ class StationController extends Controller
 
             // Rs per hour. Min Rs 20 so a 30 minute slot is at least Rs 10 (Khalti's minimum).
             'price_per_hour' => 'sometimes|required|numeric|min:20|max:100000',
+'peak_start'        => 'nullable|date_format:H:i',
+'peak_end'          => 'nullable|date_format:H:i',
+'peak_multiplier'   => 'nullable|numeric|min:1|max:5',
 
             'address_line1'  => 'required|string|max:255',
             'address_line2'  => 'nullable|string|max:255',
@@ -169,42 +172,52 @@ public function index()
         ], 201);
     }
 
-    public function update(Request $request, Station $station)
-    {
-        $validated = $request->validate($this->rules($station));
+   public function update(Request $request, Station $station)
+{
+    $validated = $request->validate($this->rules($station));
 
-        $tenant = $request->user()->tenant;
+    $tenant = $request->user()->tenant;
 
-        if ($tenant) {
-            $extra = count($validated['connectors']) - $station->connectors()->count();
+    if ($tenant) {
+        $extra = count($validated['connectors'] ?? []) - $station->connectors()->count();
 
-            if ($extra > 0 && ($error = $tenant->limitError('connectors', $extra))) {
-                return response()->json(['success' => false, 'message' => $error], 403);
+        if ($extra > 0 && ($error = $tenant->limitError('connectors', $extra))) {
+            if ($request->header('X-Inertia')) {
+                return back()->withErrors(['connectors' => $error]);
             }
+            return response()->json(['success' => false, 'message' => $error], 403);
         }
-
-        $connectors = Arr::pull($validated, 'connectors');
-        $oldImages = $station->images ?? [];
-
-        DB::transaction(function () use ($station, $validated, $connectors) {
-            $station->update($validated);
-            $this->syncConnectors($station, $connectors);
-        });
-
-        if (array_key_exists('images', $validated)) {
-            $removed = array_diff($oldImages, $validated['images'] ?? []);
-            if ($removed) {
-                Storage::disk('public')->delete(array_values($removed));
-            }
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Station updated successfully.',
-            'data' => $station->fresh('connectors'),
-        ]);
     }
 
+    $connectors = Arr::pull($validated, 'connectors');
+    $oldImages = $station->images ?? [];
+
+    DB::transaction(function () use ($station, $validated, $connectors) {
+        $station->update($validated);
+
+        if ($connectors !== null) {
+            $this->syncConnectors($station, $connectors);
+        }
+    });
+
+    if (array_key_exists('images', $validated)) {
+        $removed = array_diff($oldImages, $validated['images'] ?? []);
+        if ($removed) {
+            Storage::disk('public')->delete(array_values($removed));
+        }
+    }
+
+    // Support both Inertia form and old JSON/API calls
+    if ($request->header('X-Inertia')) {
+        return redirect()->back()->with('success', 'Station updated successfully.');
+    }
+
+    return response()->json([
+        'success' => true,
+        'message' => 'Station updated successfully.',
+        'data' => $station->fresh('connectors'),
+    ]);
+}
     public function destroy(Station $station)
     {
         if (!empty($station->images)) {
@@ -219,6 +232,31 @@ public function index()
         ]);
     }
 
+
+
+    public function updateConnectorStatus(Request $request, Station $station, $connectorId)
+{
+    $data = $request->validate([
+        'status' => ['required', 'in:available,charging,fault,offline'],
+    ]);
+
+    $connector = $station->connectors()->where('id', $connectorId)->firstOrFail();
+
+    $connector->update([
+        'status' => $data['status'],
+    ]);
+
+    if ($request->header('X-Inertia')) {
+        return redirect()->back()->with('success', 'Connector status updated.');
+    }
+
+    return response()->json([
+        'success' => true,
+        'message' => 'Connector status updated.',
+        'data'    => $connector->fresh(),
+    ]);
+}
+
     public function uploadImage(Request $request)
     {
         $request->validate([
@@ -232,4 +270,56 @@ public function index()
             'path' => $path,
         ], 201);
     }
+    public function map()
+{
+    $user = auth()->user();
+    $isSuperAdmin = $user->role === 'super_admin';
+
+    $query = Station::with(['connectors' => function ($q) {
+        $q->select('id', 'station_id', 'label', 'type', 'power_kw', 'status');
+    }]);
+
+    if (!$isSuperAdmin && $user->tenant_id) {
+        $query->where('tenant_id', $user->tenant_id);
+    }
+
+    $stations = $query->get()->map(function ($station) {
+        $total     = $station->connectors->count();
+        $available = $station->connectors->where('status', 'available')->count();
+        $charging  = $station->connectors->where('status', 'charging')->count();
+        $fault     = $station->connectors->where('status', 'fault')->count();
+
+        $mapStatus = 'available';
+        if ($station->status !== 'active') {
+            $mapStatus = 'offline';
+        } elseif ($fault > 0) {
+            $mapStatus = 'fault';
+        } elseif ($available === 0 && $total > 0) {
+            $mapStatus = 'busy';
+        }
+
+        return [
+            'id'             => $station->id,
+            'name'           => $station->station_name,
+            'code'           => $station->station_code,
+            'city'           => $station->city,
+            'address'        => trim(($station->address_line1 ?? '') . ' ' . ($station->address_line2 ?? '')),
+            'latitude'       => $station->latitude ? (float) $station->latitude : null,
+            'longitude'      => $station->longitude ? (float) $station->longitude : null,
+            'status'         => $station->status,
+            'map_status'     => $mapStatus,
+            'price_per_hour' => $station->price_per_hour,
+            'connectors'     => [
+                'total'     => $total,
+                'available' => $available,
+                'charging'  => $charging,
+                'fault'     => $fault,
+            ],
+        ];
+    });
+
+    return Inertia::render('AdminPages/StationMap', [
+        'stations' => $stations,
+    ]);
+}
 }

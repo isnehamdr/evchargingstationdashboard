@@ -35,6 +35,10 @@ class Station extends Model
         'contact_email',
         'status',
         'images',
+        'price_per_hour',
+    'peak_start',
+    'peak_end',
+    'peak_multiplier',
     ];
 
     protected $casts = [
@@ -43,7 +47,9 @@ class Station extends Model
         'images'          => 'array',
         'latitude'        => 'decimal:8',
         'longitude'       => 'decimal:8',
-        'price_per_hour'  => 'decimal:2',
+       
+        'price_per_hour'   => 'decimal:2',
+    'peak_multiplier'  => 'decimal:2',
     ];
 
     public function connectors(): HasMany

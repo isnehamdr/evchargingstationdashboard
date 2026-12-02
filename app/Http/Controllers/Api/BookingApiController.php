@@ -1,11 +1,12 @@
 <?php
 
 namespace App\Http\Controllers\Api;
-use App\Services\Availability;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Station;
+use App\Services\Availability;
+use App\Services\PricingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -56,23 +57,26 @@ class BookingApiController extends Controller
         }
 
         $booking = DB::transaction(function () use ($request, $station, $data, $start, $end) {
-            // Lock this station's rows so two drivers can't take the last slot together
-          $capacity = Availability::capacity($station);
+            $capacity = Availability::capacity($station);
 
-// Lock this station's bookings so two drivers can't take the last charger together
-Booking::withoutGlobalScopes()
-    ->where('station_id', $station->id)
-    ->whereDate('booking_date', $data['booking_date'])
-    ->lockForUpdate()
-    ->get(['id']);
+            // Lock this station's bookings so two drivers can't take the last charger together
+            Booking::withoutGlobalScopes()
+                ->where('station_id', $station->id)
+                ->whereDate('booking_date', $data['booking_date'])
+                ->lockForUpdate()
+                ->get(['id']);
 
-if ($capacity === 0 || Availability::freeFor($station, $data['booking_date'], $data['start_time'], $data['end_time']) < 1) {
-    return null;
-}
+            if ($capacity === 0 || Availability::freeFor($station, $data['booking_date'], $data['start_time'], $data['end_time']) < 1) {
+                return null;
+            }
 
-            // A slot ending at 23:59 is a full hour to midnight, so price it as 24:00
-            $endForPrice = $data['end_time'] === '23:59' ? $end->copy()->addMinute() : $end;
-            $hours = max($start->diffInMinutes($endForPrice) / 60, 0.5);
+            // ---------- Dynamic Pricing ----------
+            $pricing = PricingService::calculate(
+                $station,
+                $data['booking_date'],
+                $data['start_time'],
+                $data['end_time']
+            );
 
             $booking = new Booking([
                 'booking_id'     => 'BK-' . strtoupper(Str::random(8)),
@@ -80,15 +84,19 @@ if ($capacity === 0 || Availability::freeFor($station, $data['booking_date'], $d
                 'booking_date'   => $data['booking_date'],
                 'start_time'     => $data['start_time'],
                 'end_time'       => $data['end_time'],
-                'amount'         => round($hours * $station->price_per_hour, 2),
+                'amount'         => $pricing['amount'],
                 'payment_method' => $data['payment_method'],
                 'payment_status' => 'Pending',
                 'status'         => 'Upcoming',
             ]);
+
             // Set by the server, never by the app
             $booking->driver_id = $request->user()->id;
             $booking->tenant_id = $station->tenant_id;
             $booking->save();
+
+            // Attach pricing info so the mobile app can show it
+            $booking->pricing_info = $pricing;
 
             return $booking;
         });
@@ -97,13 +105,19 @@ if ($capacity === 0 || Availability::freeFor($station, $data['booking_date'], $d
             return response()->json(['message' => 'No charger is free for that time. Pick another slot.'], 422);
         }
 
-        return response()->json(['data' => $booking], 201);
+        return response()->json([
+            'data'    => $booking,
+            'pricing' => $booking->pricing_info ?? null,
+            'message' => ($booking->pricing_info['is_peak'] ?? false)
+                ? 'Peak hour pricing applied.'
+                : 'Booking created successfully.',
+        ], 201);
     }
 
     public function cancel(Request $request, int $id)
     {
         $booking = Booking::withoutGlobalScopes()
-            ->where('driver_id', $request->user()->id)   // only your own bookings
+            ->where('driver_id', $request->user()->id)
             ->findOrFail($id);
 
         if (!in_array($booking->status, ['Upcoming', 'Confirmed'], true)) {
@@ -126,7 +140,7 @@ if ($capacity === 0 || Availability::freeFor($station, $data['booking_date'], $d
             $refund = $booking->amount - $fee;
             $paymentStatus = 'Refunded';
         } elseif ($booking->payment_status === 'Pending') {
-            $paymentStatus = 'Pending';   // nothing was paid, nothing to refund
+            $paymentStatus = 'Pending';
         }
 
         $booking->forceFill([

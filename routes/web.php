@@ -12,6 +12,7 @@ use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TenantController;
 use App\Http\Controllers\PaymentCallbackController;
 use App\Http\Controllers\CommissionController;
+use App\Http\Controllers\DashboardController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -57,9 +58,17 @@ Route::post('/admin-commission/{tenant}/settle', [CommissionController::class, '
 */
 Route::middleware(['auth', 'tenant.active', 'role:super_admin,owner,manager,staff'])->group(function () {
 
-    Route::get('/dashboard', function () {
-        return Inertia::render('Dashboard');
-    })->middleware('verified')->name('dashboard');
+    // Route::get('/dashboard', function () {
+    //     return Inertia::render('Dashboard');
+    // })->middleware('verified')->name('dashboard');
+
+    // inside the operations middleware group, replace the old dashboard route with:
+Route::get('/dashboard', [DashboardController::class, 'index'])
+    ->middleware('verified')
+    ->name('dashboard');
+
+    // Stations Map
+Route::get('/admin-station/map', [StationController::class, 'map'])->name('stations.map');
 
     // Stations
     Route::get('/admin-station', function () {
@@ -92,6 +101,10 @@ Route::put('/ourbooking/{booking}', [BookingController::class, 'update'])->name(
     Route::put('/settings/profile', [SettingsController::class, 'updateProfile'])->name('settings.profile');
     Route::put('/settings/password', [SettingsController::class, 'updatePassword'])->name('settings.password');
     Route::put('/settings/notifications', [SettingsController::class, 'updateNotifications'])->name('settings.notifications');
+
+    Route::put('/ourstation/{station}/connectors/{connector}/status', [StationController::class, 'updateConnectorStatus'])
+    ->name('ourstation.connector.status');
+
 });
 
 /*
@@ -101,6 +114,8 @@ Route::middleware(['auth', 'tenant.active', 'role:super_admin,owner,manager'])->
     Route::get('/admin-revenue', [RevenuePaymentController::class, 'index'])->name('ourrevenue.index');
 });
 
+Route::get('/admin-revenue/export', [RevenuePaymentController::class, 'export'])
+    ->name('ourrevenue.export');
 /*
 | 5. Owner only: team and company settings
 */
