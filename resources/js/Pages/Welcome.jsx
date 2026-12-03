@@ -117,7 +117,7 @@ export default function Welcome({ auth }) {
                                 lets you reserve a slot before you arrive — even during festival
                                 rush — and pay instantly with eSewa or Khalti.
                             </p>
-                            <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+                            {/* <div className="mt-9 flex flex-col gap-3 sm:flex-row">
                                 <Link
                                     href={route('register')}
                                     className="rounded-full px-7 py-3.5 text-center text-sm font-semibold text-white shadow-sm transition hover:brightness-95"
@@ -131,7 +131,7 @@ export default function Welcome({ auth }) {
                                 >
                                     I run a charging station
                                 </Link>
-                            </div>
+                            </div> */}
                         </div>
 
                         {/* Hero graphic panel — a station "ticket" mock, not a stock illustration */}
